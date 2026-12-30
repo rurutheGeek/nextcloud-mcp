@@ -1,0 +1,68 @@
+name: Screenshots
+
+# Takes the README screenshot: MCP Inspector connected to this server and a
+# throwaway Nextcloud with invented sample files. Commit the artifact to
+# screenshots/.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - tools/screenshots/**
+      - .github/workflows/screenshots.yml
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk
+          pip install -q pillow playwright
+          playwright install --with-deps chromium
+      - name: Sample files
+        run: mkdir -p samples out && python tools/screenshots/samples.py samples
+      - name: Nextcloud and the MCP server
+        run: |
+          password="Shot-$(openssl rand -hex 12)"
+          basic="$(printf 'demo:%s' "$password" | base64 -w0)"
+          api_token="$(openssl rand -hex 32)"
+          echo "::add-mask::$password"
+          echo "::add-mask::$basic"
+          echo "::add-mask::$api_token"
+          echo "MCP_INSPECTOR_API_TOKEN=$api_token" >> "$GITHUB_ENV"
+          docker network create shot
+          docker run -d --name nc --network shot -e SQLITE_DATABASE=nc \
+            -e NEXTCLOUD_ADMIN_USER=demo -e NEXTCLOUD_ADMIN_PASSWORD="$password" \
+            -e NEXTCLOUD_TRUSTED_DOMAINS="localhost nc" \
+            -v "$PWD/samples":/samples:ro nextcloud:33-apache
+          docker build -q -t nextcloud-mcp:shot .
+          docker run -d --name mcp --network shot -p 127.0.0.1:5811:5811 \
+            -e NEXTCLOUD_MCP_BASE_URL=http://nc nextcloud-mcp:shot
+          occ() { docker exec --user 33:33 nc php occ "$@"; }
+          for _ in $(seq 60); do occ status 2>/dev/null | grep -q 'installed: true' && break; sleep 5; done
+          docker exec nc sh -c 'rm -rf /var/www/html/data/demo/files/* \
+            && mkdir -p /var/www/html/data/demo/files && cp -r /samples/. /var/www/html/data/demo/files/ \
+            && chown -R www-data:www-data /var/www/html/data/demo'
+          occ files:scan demo
+          MCP_INSPECTOR_API_TOKEN="$api_token" MCP_AUTO_OPEN_ENABLED=false MCP_INSPECTOR_SECRET_STORE=memory \
+            nohup npx -y @modelcontextprotocol/inspector@2.21.0 --web --transport http \
+            --server-url http://127.0.0.1:5811/mcp --header "Authorization: Basic $basic" > /dev/null 2>&1 &
+          for _ in $(seq 60); do curl -s -o /dev/null http://127.0.0.1:6274 && break; sleep 1; done
+      - name: Take the screenshot
+        run: python tools/screenshots/shoot.py out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: out/
