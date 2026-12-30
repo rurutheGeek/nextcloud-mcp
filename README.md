@@ -9,6 +9,8 @@ Optionally, MCP clients can log in with OAuth 2.1 through Nextcloud's
 built-in OAuth2 app instead of carrying an app password (see
 [OAuth](#oauth)).
 
+![A tool call in MCP Inspector](screenshots/inspector.png)
+
 ## What it does
 
 - **Files**: list, stat, read (text or base64), search, create, overwrite,
@@ -399,6 +401,9 @@ an `Origin` header; the reverse proxy must forward the header.
   limits) protect the service from oversized payloads and zip bombs.
 
 ## Development
+
+The screenshot is taken by the *Screenshots* workflow from a throwaway
+Nextcloud with invented sample files (`tools/screenshots/`).
 
 `nextcloud_mcp.py` and its tests use the standard library only (Python 3.10
 or newer; `ast` verifies the imports, CI runs 3.10–3.13). The OAuth front end
